@@ -26,3 +26,8 @@ edgenode_add_gtest(test_sensor_reading test_sensor_reading.cpp)
 edgenode_add_gtest(test_result test_result.cpp)
 edgenode_add_gtest(test_ring_buffer test_ring_buffer.cpp)
 edgenode_add_gtest(test_protocol test_protocol.cpp ${CMAKE_SOURCE_DIR}/src/rpi/edge_protocol.cpp)
+edgenode_add_gtest(test_sequence test_sequence.cpp)
+edgenode_add_gtest(test_sensor_codec test_sensor_codec.cpp)
+edgenode_add_gtest(test_uart_adapter test_uart_adapter.cpp
+	${CMAKE_SOURCE_DIR}/src/rpi/edge_protocol.cpp
+	${CMAKE_SOURCE_DIR}/src/rpi/uart_sensor_adapter.cpp)

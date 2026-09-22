@@ -31,6 +31,8 @@ set(EDGENODE_SOURCES
     src/rpi/gpio.cpp
     src/rpi/edge_protocol.cpp
     src/rpi/serial_comm.cpp
+    src/rpi/can_port.cpp
+    src/rpi/uart_sensor_adapter.cpp
 )
 
 add_executable(EdgeNode ${EDGENODE_SOURCES})
