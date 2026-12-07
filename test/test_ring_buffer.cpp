@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 #include <atomic>
+#include <cstdint>
 #include <thread>
 #include <vector>
 
@@ -33,8 +34,8 @@ TEST(RingBuffer, PushThenPop)
 	EXPECT_TRUE(rb.empty());
 }
 
-// @brief Pins the drop-oldest overflow policy. Pushing past capacity must advance tail
-// rather than block or corrupt the buffer, so the newest Capacity items survive
+// @brief Pins the drop-oldest overflow policy. Pushing past capacity must overwrite the
+// oldest items rather than block or corrupt the buffer, so the newest Capacity items survive
 // in order and size never exceeds Capacity.
 TEST(RingBuffer, DropsOldestOnOverflow)
 {
@@ -86,6 +87,49 @@ TEST(RingBuffer, SingleProducerSingleConsumerNoLoss)
 	producer.join();
 	EXPECT_EQ(expected, total);
 	EXPECT_TRUE(rb.empty());
+}
+
+// @brief Drop-oldest under real concurrency. With a tiny buffer the producer keeps
+// overwriting slots the consumer may be copying. Every popped item must be whole (both
+// fields from the same push) and newer than the previous one; without the per-slot
+// seqlock pop() could return a mix of two items.
+TEST(RingBuffer, ConcurrentOverflowNeverTearsItems)
+{
+	struct Pair
+	{
+		uint64_t first;
+		uint64_t second;
+	};
+	constexpr uint64_t total = 200'000;
+	RingBuffer<Pair, 4> rb;
+	std::atomic<bool> done{false};
+
+	std::thread producer([&]
+	{
+		for (uint64_t i = 1; i <= total; ++i)
+			rb.push(Pair{i, ~i});
+		done.store(true);
+	});
+
+	// No ASSERT inside the loop: returning early would destroy a joinable thread.
+	bool torn = false;
+	bool out_of_order = false;
+	uint64_t last = 0;
+	while (!done.load() || !rb.empty())
+	{
+		auto item = rb.pop();
+		if (!item.has_value())
+			continue;
+		torn |= item->second != ~item->first;
+		out_of_order |= item->first <= last;
+		last = item->first;
+	}
+
+	producer.join();
+	EXPECT_FALSE(torn);
+	EXPECT_FALSE(out_of_order);
+	// The newest item is never overwritten, so it must be the last one popped.
+	EXPECT_EQ(last, total);
 }
 
 } // namespace tests
