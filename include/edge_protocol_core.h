@@ -71,6 +71,8 @@ private:
 };
 
 /// @brief Distance from the expected sequence number to the received one. A positive gap indicates that frames were dropped; a negative gap indicates a replay.
+/// Modulo 256: 0 = in order, 1..127 = that many frames lost, 128..255 = old or repeated frame.
+/// E.g. expected 10, received 13 -> 3 (10, 11, 12 lost); expected 10, received 9 -> 255 (replay).
 inline uint8_t seq_gap(uint8_t expected, uint8_t received)
 {
     return static_cast<uint8_t>(received - expected);
@@ -197,10 +199,13 @@ inline bool deserialize_uart(const uint8_t* buffer, int length, WireMessage& msg
     
     uint8_t dlc = buffer[pos++];
 
-    if (dlc > max_payload)
+    // Same frame as on CAN, so an id wider than 11 bits is never valid. On a byte stream it
+    // usually means a data byte was taken for STX.
+    if (dlc > max_payload || (id & ~id_mask) != 0)
         return false;
 
-    if (length < uart_overhead + dlc)
+    // Exactly one frame: extra bytes mean a wrong frame boundary (e.g. a lost byte shifted everything).
+    if (length != uart_overhead + dlc)
         return false;
 
     msg.id = id;
@@ -253,7 +258,8 @@ inline bool unpack_can(uint16_t can_id, const uint8_t* data, int can_dlc, WireMe
 {
 	// data must be non-null, can_dlc must be between 2 and 8 (inclusive).
 	// 2 is the minimum because we need at least SEQ and CRC, and 8 is the maximum CAN data field size.
-    if (!data || can_dlc < 2 || can_dlc > 8)
+	// Ids above 11 bits (extended frames) are not part of this protocol: reject, don't mask.
+	if (!data || can_dlc < 2 || can_dlc > 8 || (can_id & ~id_mask) != 0)
         return false;
 
     int payload_len = can_dlc - 2;
