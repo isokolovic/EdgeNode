@@ -54,11 +54,10 @@ public:
 		// If h = 10 (0b1010), then h & mask = 0b1010 & 0b0111 = 0b0010 = 2 -> write to buffer[2].
         Slot& slot = buffer[h & mask];
 
-        // When the buffer is full, this slot still holds the oldest item and the consumer
-        // may be copying it right now.
+        // When the buffer is full, this slot still holds the oldest item and the consumer may be copying it right now.
         // Odd number = "write in progress", even number "slot holds item number h".         
 		slot.version.store(h * 2 + 1, std::memory_order_relaxed); // Mark the slot as "write in progress" - consumer doesn't read it yet.
-        std::atomic_thread_fence(std::memory_order_release); // relsease = stores fefore this fence cannod be reordered after it by the compiler or CPU. 
+        std::atomic_thread_fence(std::memory_order_release); // release = stores before this fence cannot be reordered after it (by the compiler or CPU). 
 
         // Write the item into the ring buffer slot, one byte at a time. 
         // Every byte is an atomic - a consumer reading the slot at the same time gets a detectable conflict (version mismatch), 
@@ -82,7 +81,7 @@ public:
     /// @brief Pop the oldest item, or return std::nullopt if empty.
     std::optional<T> pop()
     {
-        // Retry until one -slot is copied without the producer overwriting it in the meantime.
+        // Retry until one slot is copied without the producer overwriting it in the meantime.
         // A retry only happens when the producer laps the consumer during the copy.
         for (;;)
         {

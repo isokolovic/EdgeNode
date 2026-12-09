@@ -199,8 +199,9 @@ inline bool deserialize_uart(const uint8_t* buffer, int length, WireMessage& msg
     
     uint8_t dlc = buffer[pos++];
 
-    // Same frame as on CAN, so an id wider than 11 bits is never valid. On a byte stream it
-    // usually means a data byte was taken for STX.
+    // Same frame as on CAN, so an id wider than 11 bits is never valid ((id & ~id_mask) != 0)
+    // On a byte stream it's possible to lose a byte, so length must be correct
+
     if (dlc > max_payload || (id & ~id_mask) != 0)
         return false;
 
