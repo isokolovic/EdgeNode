@@ -2,15 +2,25 @@
 #include <iostream>
 
 // Implementation used when GPIO hardware is not available.
-#ifdef EDGENODE_MOCK_GPIO
+// #if, not #ifdef: hw_test builds define EDGENODE_MOCK_GPIO=0 for the real registers,
+// and #ifdef would still pick the mock.
+#if EDGENODE_MOCK_GPIO
+
+#include <atomic>
+
+namespace {
+// Last level written per pin (BCM2835: GPIO 0..53), so unit tests can check what the code drove.
+// Atomic: a test may write from one thread and read from another.
+std::atomic<bool> levels[54]{};
+}
 
 namespace rpi::gpio {
 
 bool init() { return true; }
 void cleanup() {}
 void set_pin_mode(int, PinMode) {}
-void write_pin(int, bool) {}
-bool read_pin(int) { return false; }
+void write_pin(int pin, bool value) { if (pin >= 0 && pin < 54) levels[pin].store(value); }
+bool read_pin(int pin) { return pin >= 0 && pin < 54 && levels[pin].load(); }
 
 }
 
@@ -30,20 +40,40 @@ namespace {
 	// Unsigned because we want to avoid sign extension issues - e.g. if register has addr 0xFFFFFFFF, 
     // singed = -1 (wrong), left shift = 0xFFFFFFFE = -2 (wrong). 
     volatile unsigned* gpio_map = nullptr;
+
+    // GpioPin objects and direct init() callers sharing the mapping; unmapped when it drops to 0.
+    unsigned mapping_users = 0;
+
+    // RAII for the /dev/gpiomem fd: closed on every return path of init().
+    struct MappingFile
+    {
+        int fd = ::open("/dev/gpiomem", O_RDWR | O_SYNC | O_CLOEXEC);
+        ~MappingFile() { if (fd >= 0) ::close(fd); }
+    };
 }
 
 namespace rpi::gpio {
 
 bool init()
 {
+    // Already mapped by an earlier caller: just count one more user.
+    if (gpio_map)
+    {
+        ++mapping_users;
+        return true;
+    }
+
     // Open GPIO memory through the kernel driver.
     // /dev/gpiomem exposes only the GPIO block
     // if using /dev/mem, root access is needed
     // O_RDWR = read and write
     // O_SYNC = keep mapping uncached - register writes must reach peripheral ASAP, 
     // not held in cache
+    // O_CLOEXEC = the fd is not inherited by child processes
     // | combines both bits 
-    int fd = open("/dev/gpiomem", O_RDWR | O_SYNC);
+    // (the open() call itself is in MappingFile above)
+    MappingFile file;
+    int fd = file.fd;
     if (fd < 0)
     {
         std::cerr << "Can't open /dev/gpiomem: " << strerror(errno) << "\n";
@@ -53,7 +83,7 @@ bool init()
     // Map the register block into this process.
     void* mapped = mmap(nullptr, GPIO_LEN, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     // After mmap the fd is no longer needed
-    close(fd);
+    // The mapping stays valid after the fd is closed; MappingFile closes it when init() returns.
 
     if (mapped == MAP_FAILED)
     {
@@ -61,13 +91,16 @@ bool init()
         return false;
     }
 
-    gpio_map = static_cast<volatile unsigned*>(mapped); 
+    gpio_map = static_cast<volatile unsigned*>(mapped);
+    // This call is the first user.
+    mapping_users = 1;
     return true;
 }
 
 void cleanup()
 {
-    if (gpio_map)
+    // Unmap only when the last user lets go.
+    if (gpio_map && --mapping_users == 0)
     {
         munmap(const_cast<unsigned*>(gpio_map), GPIO_LEN);
         gpio_map = nullptr;
@@ -76,6 +109,11 @@ void cleanup()
 
 void set_pin_mode(int pin, PinMode mode)
 {
+	// No mapping = null dereference. A pin above 53 would index past the function select
+	// registers and silently reconfigure other GPIO registers.
+	if (!gpio_map || pin < 0 || pin >= 54)
+		return;
+
 	// Each function select register controls 10 pins.
 	// 3 mode bits per pin, 32-bit register -> 10 pins fit, 2 bits unused.
 	int reg = pin / 10;
@@ -102,16 +140,26 @@ void set_pin_mode(int pin, PinMode mode)
 
 void write_pin(int pin, bool value)
 {
+	// Same guard as set_pin_mode().
+	if (!gpio_map || pin < 0 || pin >= 54)
+		return;
+
 	// GPSET is at offset 7 and GPCLR (clear register) is at offset 10.
     // This allows set/clear register in single write    
 	int offset = value ? 7 : 10;
 
     // Write 1 to the pin of chosen register
-	*(gpio_map + offset) = 1u << pin;
+	// Like GPLEV in read_pin(), GPSET/GPCLR are two 32-pin registers each: pin 35 -> offset + 1, bit 3.
+	// Plain "1u << pin" is undefined for pin >= 32.
+	*(gpio_map + offset + pin / 32) = 1u << (pin % 32);
 }
 
 bool read_pin(int pin)
 {
+	// Same guard as set_pin_mode(); an unreadable pin reads as low.
+	if (!gpio_map || pin < 0 || pin >= 54)
+		return false;
+
 	// GPLEV (pin level) starts at offset 13.
 	// One bit per pin, 32 pins per register.
 	int reg = pin / 32;
@@ -128,8 +176,13 @@ bool read_pin(int pin)
 // GpioPin RAII wrapper.
 namespace rpi::gpio {
 
-GpioPin::GpioPin(int pin, PinMode mode) : pin(pin)
+GpioPin::GpioPin(int pin, PinMode mode)
 {
+    // Owned only after the registers are mapped. If init() fails pin stays -1, so the
+    // destructor does not call cleanup() for a mapping it never got.
+    if (pin < 0 || pin >= 54 || !init())
+        return;
+    this->pin = pin;
     // Acquire: configuring the pin is the resource acquisition.
     set_pin_mode(pin, mode);
 }
@@ -140,12 +193,17 @@ GpioPin::~GpioPin()
     // Important to do this in the destructor to avoid leaving the pin in an unknown state 
     // when the object goes out of scope.
     if (pin >= 0)
+    {
         set_pin_mode(pin, PinMode::INPUT);
+        // Give back the mapping reference taken in the constructor.
+        cleanup();
+    }
 }
 
 GpioPin::GpioPin(GpioPin&& other) noexcept : pin(other.pin)
 {
 	// Invalidate the source so only one object ever reverts this pin.
+	// The mapping reference moves with the pin, so the count does not change.
     other.pin = -1;
 }
 
@@ -157,7 +215,10 @@ GpioPin& GpioPin::operator=(GpioPin&& other) noexcept
 		// Release what we already own before taking the new pin, or it leaks and 
         // leaves the pin in an unknown state.
         if (pin >= 0)
+        {
             set_pin_mode(pin, PinMode::INPUT);
+            cleanup();
+        }
 
         pin = other.pin;
 		other.pin = -1; // -1 = invalid pin
@@ -168,5 +229,7 @@ GpioPin& GpioPin::operator=(GpioPin&& other) noexcept
 void GpioPin::write(bool value) { write_pin(pin, value); }
 
 bool GpioPin::read() const { return read_pin(pin); }
+
+void GpioPin::set_mode(PinMode mode) { set_pin_mode(pin, mode); }
 
 }
