@@ -11,7 +11,7 @@ namespace coretypes {
 enum class SensorSource : uint8_t
 {
     UNKNOWN = 0,
-    DHT11_TEMPERATURE = 1,
+	DHT11_TEMPERATURE = 1, // DHT11 has two logical sources (temperature and humidity)
     DHT11_HUMIDITY = 2,
     SOUND = 3,
     LIGHT = 4,

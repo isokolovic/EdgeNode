@@ -3,14 +3,16 @@
 
 // Implementation used when GPIO hardware is not available.
 // #if, not #ifdef: hw_test builds define EDGENODE_MOCK_GPIO=0 for the real registers,
-// and #ifdef would still pick the mock.
+// and #ifdef would still pick the mock because it only checks that the macro is defined,
+// not what its value is. EDGENODE_MOCK_GPIO=0 is defined (as 0), so #ifdef is still true.
 #if EDGENODE_MOCK_GPIO
 
 #include <atomic>
 
 namespace {
 // Last level written per pin (BCM2835: GPIO 0..53), so unit tests can check what the code drove.
-// Atomic: a test may write from one thread and read from another.
+// Atomic: a test may write from one thread and read from another. 
+// Initialize 54 bools to false (low) so a pin that was never written reads low.
 std::atomic<bool> levels[54]{};
 }
 
@@ -22,7 +24,7 @@ void set_pin_mode(int, PinMode) {}
 void write_pin(int pin, bool value) { if (pin >= 0 && pin < 54) levels[pin].store(value); }
 bool read_pin(int pin) { return pin >= 0 && pin < 54 && levels[pin].load(); }
 
-}
+} 
 
 #else
 
@@ -109,8 +111,8 @@ void cleanup()
 
 void set_pin_mode(int pin, PinMode mode)
 {
-	// No mapping = null dereference. A pin above 53 would index past the function select
-	// registers and silently reconfigure other GPIO registers.
+	// No mapping = null dereference. 
+	// A pin above 53 would index past relevant function select registers and silently reconfigure other GPIO registers.	
 	if (!gpio_map || pin < 0 || pin >= 54)
 		return;
 
