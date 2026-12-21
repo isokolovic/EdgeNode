@@ -2,27 +2,26 @@
 #include <iostream>
 
 // Implementation used when GPIO hardware is not available.
-// #if, not #ifdef: hw_test builds define EDGENODE_MOCK_GPIO=0 for the real registers,
-// and #ifdef would still pick the mock because it only checks that the macro is defined,
-// not what its value is. EDGENODE_MOCK_GPIO=0 is defined (as 0), so #ifdef is still true.
 #if EDGENODE_MOCK_GPIO
 
 #include <atomic>
 
 namespace {
-// Last level written per pin (BCM2835: GPIO 0..53), so unit tests can check what the code drove.
-// Atomic: a test may write from one thread and read from another. 
-// Initialize 54 bools to false (low) so a pin that was never written reads low.
-std::atomic<bool> levels[54]{};
+    // Mock GPIO state: the last level written to each pin (BCM2835 has GPIO 0..53), so tests can check what the code drove. 
+    // Atomic because a test may write from one thread and read from another. 
+    // Zero-initialized, so an unwritten pin reads low.
+    std::atomic<bool> levels[54]{};
 }
 
+// Mock GPIO implementation: no hardware to map, so init() always succeeds, cleanup() does nothing, set_pin_mode() does nothing, 
+// write_pin() and read_pin() just update the mock levels array.
 namespace rpi::gpio {
 
-bool init() { return true; }
-void cleanup() {}
-void set_pin_mode(int, PinMode) {}
-void write_pin(int pin, bool value) { if (pin >= 0 && pin < 54) levels[pin].store(value); }
-bool read_pin(int pin) { return pin >= 0 && pin < 54 && levels[pin].load(); }
+    bool init() { return true; }
+	void cleanup() {}
+	void set_pin_mode(int, PinMode) {}
+	void write_pin(int pin, bool value) { if (pin >= 0 && pin < 54) levels[pin].store(value); }
+	bool read_pin(int pin) { return pin >= 0 && pin < 54 && levels[pin].load(); }
 
 } 
 
@@ -69,8 +68,7 @@ bool init()
     // /dev/gpiomem exposes only the GPIO block
     // if using /dev/mem, root access is needed
     // O_RDWR = read and write
-    // O_SYNC = keep mapping uncached - register writes must reach peripheral ASAP, 
-    // not held in cache
+    // O_SYNC = keep mapping uncached - register writes must reach peripheral ASAP, not held in cache
     // O_CLOEXEC = the fd is not inherited by child processes
     // | combines both bits 
     // (the open() call itself is in MappingFile above)
