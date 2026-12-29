@@ -16,51 +16,53 @@ SensorAdapter::SensorAdapter(serial::IPort& port, coretypes::Transport transport
 PacketResult SensorAdapter::decode(const ::protocol::WireMessage& msg)
 {
 	// The frame is valid, but it might not be a sensor reading (e.g. it could be a PONG). 
-	// If it is not SENSOR_DATA, just drop it, no error counted.
 	if (msg.id != ::protocol::MSG_SENSOR_DATA)
 		return PacketResult::err(Error::NOT_READING);
 
-	// SENSOR_DATA with a wrong length, unknown source or bad quality byte is a broken sender,
-	// not line noise (the CRC already passed), so it gets its own error.
+	// Try to decode WireMessage into a DataPacket
 	coretypes::DataPacket packet;
 	if (!::protocol::decode_sensor_reading(msg, packet))
 		return PacketResult::err(Error::PAYLOAD);
 
-	// Check the sequence number against what we expected from this sender.
-	// The very first frame we ever see just sets the starting point, nothing to compare it against yet.
-	// Only SENSOR_DATA moves this expectation; PONG and ACK echo the request's sequence number.
+	// rx_seq_valid is false until the first WireMessage arrives
+	// Only SENSOR_DATA moves this expectation; PONG and ACK echo sequence number.
 	if (rx_seq_valid)
 	{
-		// seq_gap() counts modulo 256: expected 10, got 13 -> 3 (frames 10..12 lost);
-		// expected 10, got 9 -> 255, which means "behind", i.e. an old frame.
+		// uint8_t gap = 0-255
+		// if gap = 0 -> fresh packet, OK
+		// if gap = 1..127 -> new packet, but some packets were lost in between
+		// if gap = 128..255 -> old packet, replay or duplicate
 		const uint8_t gap = ::protocol::seq_gap(expected_rx_seq, msg.seq);
+
+		// Old packet, replay or duplicate.
 		if (gap >= 128)
 		{
-			// Old or duplicated frame. replay_resync of them in a row means the peer restarted
-			// at zero: adopt the new numbering instead of rejecting up to 128 valid frames.
+			// If threshold is not reached, count it as a replay, not a restart. The frame is rejected.
 			if (++replay_run < replay_resync)
 			{
 				++replay_count;
 				return PacketResult::err(Error::REPLAY);
 			}
 		}
+		// New packet, but some packets were lost in between.
 		else if (gap != 0)
 		{
-			// Frames were lost in between. Count it, but this frame passed CRC and
-			// is newer than anything seen, so it is still delivered.
+			// Count it in, since it's newer than anything seen
+			// Still, increase the gap counter to indicate that some frames were lost
 			++seq_gap_count;
 		}
 	}
 
+	// Reset the replay counter, mark the sequence number as valid, and update the expected sequence number.
 	replay_run = 0;
 	rx_seq_valid = true;
 	expected_rx_seq = static_cast<uint8_t>(msg.seq + 1);
 
-	// Transport and arrival time are local; the wire frame carries neither.
-	// steady_clock never jumps on NTP or manual clock changes, so intervals stay correct.
+	// Set arrival timestamp and transport type in the DataPacket
 	packet.transport = transport;
 	packet.timestamp_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
 		std::chrono::steady_clock::now().time_since_epoch()).count());
+
 	return PacketResult::ok(packet);
 }
 
@@ -76,10 +78,11 @@ PacketResult SensorAdapter::poll(int timeout_ms)
 	const auto frame = receive_frame(timeout_ms);
 	if (frame.is_err())
 	{
-		// Only CRC failures are counted. TIMEOUT is normal on a quiet link, and FRAMING
-		// is lost sync on the byte stream, not a corrupted frame.
+		// Only CRC failures are counted
+		// If there is no traffic, TIMEOUT is expected. 
 		if (frame.error() == Error::CRC)
 			++crc_err;
+
 		return PacketResult::err(frame.error());
 	}
 
@@ -91,49 +94,61 @@ CommandResult SensorAdapter::exchange(::protocol::WireMessage& msg, uint16_t rep
 	if (timeout_ms <= 0)
 		return CommandResult::err(Error::INVALID_ARGUMENT);
 
-	// One total deadline covers the write and every read, so sensor traffic
-	// arriving before the reply cannot stretch the wait.
+	// Deadline is set to timeout_ms from now
 	using Clock = std::chrono::steady_clock;
 	const auto deadline = Clock::now() + std::chrono::milliseconds(timeout_ms);
 
+	// Send the request and wait for the matching reply (ACK or PONG) until the timeout expires
 	auto sent = transmit(msg, timeout_ms);
 	if (sent.is_err())
 		return sent;
 
+	// wait for the matching reply (ACK or PONG) until the timeout expires
 	while (Clock::now() < deadline)
 	{
+		// Calculate the remaining time until the deadline
 		const int remaining = static_cast<int>(
 			std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count());
+
+		// Receive a frame from the port, with the remaining time as the timeout
 		auto frame = receive_frame(remaining > 0 ? remaining : 0);
+
+		// If the frame is invalid, check the error type and handle it accordingly
 		if (frame.is_err())
 		{
 			if (frame.error() == Error::CRC)
 				++crc_err;
-			// A dead port will not deliver the reply, so stop now instead of spinning until the
-			// deadline. TIMEOUT, CRC and FRAMING just mean "keep waiting".
+			
+			// If the port is closed or there is an I/O error, return the error immediately
 			if (frame.error() == Error::CLOSED || frame.error() == Error::IO)
 				return CommandResult::err(frame.error());
+			
 			continue;
 		}
 
-		// A reply must echo the request sequence number. ACK/ERROR also echo the
-		// request id and pin, so a stale reply for another command never matches.
-		// Reply payload is [ID_HI][ID_LO][PIN][STATUS], e.g. an ACK for GPIO_COMMAND on pin 13
-		// is [0x00][0x20][13][0]; STATUS 0 = OK.
+		// Extract the reply from the frame
 		const auto& reply = frame.value();
+
+		// If the reply sequence number matches the request, check if it's the expected reply type (PONG or ACK)
 		if (reply.seq == msg.seq)
 		{
+			// If it's a PONG reply, return success
 			if (reply_id == ::protocol::MSG_PONG && reply.id == reply_id && reply.dlc == 0)
 				return CommandResult::ok(true);
 
-			const bool echoes_request = reply.dlc == 4 &&
+			// If it's an ACK reply, check if it echoes the request
+			// ACK is 4 bytes: ID high and low byte, pin number, state
+			const bool echoes_request = reply.dlc == 4 && 
 				reply.payload[0] == static_cast<uint8_t>(msg.id >> 8) &&
 				reply.payload[1] == static_cast<uint8_t>(msg.id) &&
 				reply.payload[2] == msg.payload[0];
+
+			// Check if its an error or a valid ACK reply
 			if (reply_id == ::protocol::MSG_ACK && echoes_request)
 			{
 				if (reply.id == ::protocol::MSG_ERROR)
 					return CommandResult::err(Error::COMMAND_REJECTED);
+
 				if (reply.id == reply_id && reply.payload[3] == 0)
 					return CommandResult::ok(true);
 			}
@@ -156,11 +171,12 @@ CommandResult SensorAdapter::command(uint8_t pin, bool state, int timeout_ms)
 
 CommandResult SensorAdapter::ping(int timeout_ms)
 {
-	// PING has no payload (dlc 0), so the CRC only covers id, dlc and sequence number.
+	// PING has no payload (dlc 0)
 	::protocol::WireMessage msg{};
 	msg.id = ::protocol::MSG_PING;
 	msg.seq = ping_seq.next();
 	::protocol::finalize_crc(msg);
+
 	return exchange(msg, ::protocol::MSG_PONG, timeout_ms);
 }
 
