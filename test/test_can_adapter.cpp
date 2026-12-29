@@ -126,7 +126,7 @@ TEST(CanSensorAdapter, RejectsCorruptFrame)
 	EXPECT_EQ(adapter.crc_errors(), 1u);
 }
 
-/// @brief Verify that a SENSOR_DATA frame with an invalid source is rejected.
+/// @brief Test that a SENSOR_DATA frame with insufficient payload is rejected with a FRAMING error.
 TEST(CanSensorAdapter, RejectsShortFrame)
 {
 	FakeCanPort port;
@@ -139,7 +139,8 @@ TEST(CanSensorAdapter, RejectsShortFrame)
 	EXPECT_EQ(result.error(), coretypes::Error::FRAMING);
 }
 
-/// @brief Verify that a SENSOR_DATA frame with an unknown source is rejected.
+/// @brief Test that the adapter correctly reports TIMEOUT and CLOSED errors when no frames 
+/// are available or the port is closed.
 TEST(CanSensorAdapter, ReportsTimeoutAndClosed)
 {
 	FakeCanPort port;

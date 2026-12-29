@@ -8,7 +8,7 @@ namespace rpi::protocol {
 class CanSensorAdapter : public SensorAdapter
 {
 public:
-	/// @brief Constructs a CAN sensor adapter that reads and writes through the given serial port.
+	/// @brief Constructs a CAN sensor adapter that reads and writes through the given CAN port.
 	explicit CanSensorAdapter(serial::IPort& port);
 
 private:	
