@@ -1,4 +1,4 @@
-#include "rpi/uart_sensor_adapter.h"
+#include "rpi/sensor_adapter/uart_sensor_adapter.h"
 
 #include <chrono>
 

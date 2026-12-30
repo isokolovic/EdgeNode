@@ -2,7 +2,7 @@
 
 #include <limits>
 
-#include "rpi/processing_pipeline.h"
+#include "rpi/processing/processing_pipeline.h"
 
 namespace tests {
 

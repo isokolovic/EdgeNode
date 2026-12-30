@@ -5,7 +5,7 @@
 #include "core/result.h"
 #include "core/ring_buffer.h"
 #include "edge_protocol_core.h"
-#include "rpi/i_port.h"
+#include "rpi/hal/i_port.h"
 
 namespace rpi::protocol {
 

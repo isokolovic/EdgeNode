@@ -1,4 +1,4 @@
-#include "rpi/gpio.h"
+#include "rpi/hal/gpio.h"
 #include "rpi/serial_comm.h"
 #include "rpi/edge_protocol.h"
 #include <iostream>

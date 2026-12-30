@@ -1,4 +1,4 @@
-#include "rpi/uart_port.h"
+#include "rpi/hal/uart_port.h"
 
 #include <fcntl.h>
 #include <termios.h>

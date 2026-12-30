@@ -1,8 +1,8 @@
 #pragma once
 
 #include "node_config.h"
-#include "rpi/gpio.h"
-#include "rpi/sensor_adapter.h"
+#include "rpi/hal/gpio.h"
+#include "rpi/sensor_adapter/sensor_adapter.h"
 
 namespace rpi::gpio {
 

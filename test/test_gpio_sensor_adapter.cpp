@@ -3,7 +3,7 @@
 
 #include <filesystem>
 #include <fstream>
-#include "rpi/gpio_sensor_adapter.h"
+#include "rpi/sensor_adapter/gpio_sensor_adapter.h"
 
 namespace tests {
 

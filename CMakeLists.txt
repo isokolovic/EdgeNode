@@ -28,11 +28,11 @@ endif()
 
 set(EDGENODE_SOURCES
     "src/main.cpp"
-    src/rpi/gpio.cpp
+    src/rpi/hal/gpio.cpp
     src/rpi/edge_protocol.cpp
     src/rpi/serial_comm.cpp
-    src/rpi/can_port.cpp
-    src/rpi/uart_sensor_adapter.cpp
+    src/rpi/hal/can_port.cpp
+    src/rpi/sensor_adapter/uart_sensor_adapter.cpp
 )
 
 add_executable(EdgeNode ${EDGENODE_SOURCES})

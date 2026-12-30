@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 
-#include "rpi/i_port.h"
+#include "rpi/hal/i_port.h"
 
 namespace rpi::serial {
 

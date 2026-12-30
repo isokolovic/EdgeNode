@@ -30,4 +30,4 @@ edgenode_add_gtest(test_sequence test_sequence.cpp)
 edgenode_add_gtest(test_sensor_codec test_sensor_codec.cpp)
 edgenode_add_gtest(test_uart_adapter test_uart_adapter.cpp
 	${CMAKE_SOURCE_DIR}/src/rpi/edge_protocol.cpp
-	${CMAKE_SOURCE_DIR}/src/rpi/uart_sensor_adapter.cpp)
+	${CMAKE_SOURCE_DIR}/src/rpi/sensor_adapter/uart_sensor_adapter.cpp)

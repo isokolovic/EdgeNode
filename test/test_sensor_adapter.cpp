@@ -6,7 +6,7 @@
 #include <deque>
 #include <vector>
 
-#include "rpi/sensor_adapter.h"
+#include "rpi/sensor_adapter/sensor_adapter.h"
 #include "command_payload.h"
 #include "sensor_payload.h"
 

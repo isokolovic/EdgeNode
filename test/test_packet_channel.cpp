@@ -5,7 +5,7 @@
 #include <thread>
 #include <vector>
 
-#include "rpi/packet_channel.h"
+#include "rpi/processing/packet_channel.h"
 
 namespace tests {
 

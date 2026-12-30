@@ -1,4 +1,4 @@
-#include "rpi/gpio.h"
+#include "rpi/hal/gpio.h"
 #include <iostream>
 
 // Implementation used when GPIO hardware is not available.

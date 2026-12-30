@@ -5,8 +5,8 @@
 #include <deque>
 #include <vector>
 
-#include "rpi/can_port.h"
-#include "rpi/can_sensor_adapter.h"
+#include "rpi/hal/can_port.h"
+#include "rpi/sensor_adapter/can_sensor_adapter.h"
 #include "command_payload.h"
 #include "sensor_payload.h"
 

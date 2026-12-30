@@ -5,7 +5,7 @@
 #include <thread>
 #include "core/error.h"
 #include "core/ring_buffer.h"
-#include "rpi/sensor_adapter.h"
+#include "rpi/sensor_adapter/sensor_adapter.h"
 
 namespace rpi {
 

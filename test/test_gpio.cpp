@@ -5,7 +5,7 @@
 
 #include <utility>
 
-#include "rpi/gpio.h"
+#include "rpi/hal/gpio.h"
 
 namespace tests {
 

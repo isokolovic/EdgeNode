@@ -1,6 +1,6 @@
 #pragma once
 
-#include "rpi/sensor_adapter.h"
+#include "rpi/sensor_adapter/sensor_adapter.h"
 
 namespace rpi::protocol {
 

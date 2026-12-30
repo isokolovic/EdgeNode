@@ -1,4 +1,4 @@
-#include "rpi/can_port.h"
+#include "rpi/hal/can_port.h"
 
 #include <sys/socket.h>
 #include <sys/ioctl.h>

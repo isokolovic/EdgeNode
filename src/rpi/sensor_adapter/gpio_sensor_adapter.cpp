@@ -1,4 +1,4 @@
-#include "rpi/gpio_sensor_adapter.h"
+#include "rpi/sensor_adapter/gpio_sensor_adapter.h"
 
 #include <algorithm>
 #include <cerrno>

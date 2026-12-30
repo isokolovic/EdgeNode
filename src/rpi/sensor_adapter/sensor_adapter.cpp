@@ -1,4 +1,4 @@
-#include "rpi/sensor_adapter.h"
+#include "rpi/sensor_adapter/sensor_adapter.h"
 
 #include <chrono>
 #include "command_payload.h"

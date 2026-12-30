@@ -2,7 +2,7 @@
 
 #include <string>
 #include <vector>
-#include "rpi/options.h"
+#include "rpi/app/options.h"
 
 namespace tests {
 
